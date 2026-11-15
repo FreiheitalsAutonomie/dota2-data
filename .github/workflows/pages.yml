@@ -51,11 +51,16 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         if: steps.publish.outputs.needed == 'true'
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: site
       - name: Publish only after successful synchronization
         if: steps.publish.outputs.needed == 'true'
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
       - name: Report queue failure without hiding mirror synchronization
         if: always() && steps.queue.outcome == 'failure'
         run: exit 1
+
+
