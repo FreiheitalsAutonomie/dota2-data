@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '17 * * * *'
+    - cron: '7,27,37,47,57 * * * *'
   push:
     branches: [main]
 permissions:
@@ -15,6 +16,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -23,16 +25,37 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Process queued match IDs
+        id: queue
+        continue-on-error: true
+        env:
+          SITES_SYNC_TOKEN: ${{ secrets.SITES_SYNC_TOKEN }}
+        run: node scripts/process-match-queue.mjs
+      - name: Decide whether a mirror publication is needed
+        id: publish
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          CHANGED: ${{ steps.queue.outputs.changed }}
+        run: node -e "require('fs').appendFileSync(process.env.GITHUB_OUTPUT, 'needed=' + (process.env.EVENT !== 'schedule' || process.env.SCHEDULE === '17 * * * *' || process.env.CHANGED === 'true') + '\n')"
       - name: Fetch and validate one complete public snapshot
+        if: steps.publish.outputs.needed == 'true'
         env:
           SITES_SYNC_TOKEN: ${{ secrets.SITES_SYNC_TOKEN }}
         run: node scripts/sync-mirror.mjs site/data
       - name: Bundle hero portraits for same-origin viewing
+        if: steps.publish.outputs.needed == 'true'
         run: node scripts/sync-mirror-assets.mjs site
       - uses: actions/configure-pages@v5
+        if: steps.publish.outputs.needed == 'true'
       - uses: actions/upload-pages-artifact@v3
+        if: steps.publish.outputs.needed == 'true'
         with:
           path: site
       - name: Publish only after successful synchronization
+        if: steps.publish.outputs.needed == 'true'
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Report queue failure without hiding mirror synchronization
+        if: always() && steps.queue.outcome == 'failure'
+        run: exit 1
